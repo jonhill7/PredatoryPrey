@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Predator–Prey Simulator</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- Top: simulation canvas + chart side by side -->
+  <div id="main-layout">
+
+    <div class="panel" id="sim-panel">
+      <canvas id="sim-canvas"></canvas>
+    </div>
+
+    <div class="divider" id="divider-v"></div>
+
+    <div class="panel" id="chart-panel">
+      <canvas id="pop-chart"></canvas>
+    </div>
+
+  </div>
+
+  <!-- Horizontal drag divider -->
+  <div class="divider" id="divider-h"></div>
+
+  <!-- Bottom: controls -->
+  <div id="controls">
+
+    <div id="sim-buttons">
+      <button id="btn-start">Start</button>
+      <button id="btn-reset">Reset</button>
+      <button id="btn-accel">Speed: 1×</button>
+
+      <div id="counters">
+        <div class="counter-item">
+          <span class="counter-label">Prey</span>
+          <span class="counter-value" id="count-prey">—</span>
+        </div>
+        <div class="counter-item">
+          <span class="counter-label">Pred</span>
+          <span class="counter-value" id="count-pred">—</span>
+        </div>
+        <div class="counter-item">
+          <span class="counter-label">Time</span>
+          <span class="counter-value" id="count-time">0</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="sliders">
+
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>Prey birth rate <span class="eq-prey">α</span></span>
+          <span class="prey-val" id="val-birth-rate">0.030</span>
+        </div>
+        <input type="range" id="sl-birth-rate" min="0.005" max="0.10" step="0.005" value="0.030" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>Predation rate <span class="eq-rate">β</span></span>
+          <span class="rate-val" id="val-predation-rate">0.010</span>
+        </div>
+        <input type="range" id="sl-predation-rate" min="0.001" max="0.05" step="0.001" value="0.010" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>Predator death rate <span class="eq-pred">γ</span></span>
+          <span class="pred-val" id="val-pred-death">0.100</span>
+        </div>
+        <input type="range" id="sl-pred-death" min="0.01" max="0.40" step="0.01" value="0.100" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>Starting prey</span>
+          <span class="prey-val" id="val-init-prey">80</span>
+        </div>
+        <input type="range" id="sl-init-prey" min="10" max="300" step="5" value="80" />
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>Starting predators</span>
+          <span class="pred-val" id="val-init-pred">20</span>
+        </div>
+        <input type="range" id="sl-init-pred" min="2" max="100" step="1" value="20" />
+      </div>
+
+    </div>
+
+    <!-- Lotka-Volterra formula display -->
+    <div id="formula">
+      <div class="formula-line">
+        <span class="eq-op">d</span><span class="eq-prey" data-tooltip="Prey population" data-slider="sl-init-prey">x</span><span class="eq-op">/dt =</span>
+        <span class="eq-prey" data-tooltip="Prey birth rate" data-slider="sl-birth-rate">α</span><span class="eq-prey">x</span>
+        <span class="eq-op">−</span>
+        <span class="eq-rate" data-tooltip="Predation rate" data-slider="sl-predation-rate">β</span><span class="eq-prey">x</span><span class="eq-pred">y</span>
+      </div>
+      <div class="formula-line">
+        <span class="eq-op">d</span><span class="eq-pred" data-tooltip="Predator population" data-slider="sl-init-pred">y</span><span class="eq-op">/dt =</span>
+        <span class="eq-rate">δ</span><span class="eq-rate" data-tooltip="Predation rate" data-slider="sl-predation-rate">β</span><span class="eq-prey">x</span><span class="eq-pred">y</span>
+        <span class="eq-op">−</span>
+        <span class="eq-pred" data-tooltip="Predator death rate" data-slider="sl-pred-death">γ</span><span class="eq-pred">y</span>
+      </div>
+      <div style="font-size:10px; color:#555; margin-top:4px; font-family: system-ui;">
+        Hover terms to highlight sliders
+      </div>
+    </div>
+
+  </div><!-- /controls -->
+
+</div><!-- /app -->
+
+<script src="simulation.js"></script>
+<script src="ode.js"></script>
+<script src="renderer.js"></script>
+<script src="chart-manager.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

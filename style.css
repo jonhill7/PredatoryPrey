@@ -1,0 +1,179 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --prey-color: #4caf93;
+  --pred-color: #e05c5c;
+  --rate-color: #a89ccc;
+  --bg: #111;
+  --panel-bg: #181818;
+  --border: #2a2a2a;
+  --text: #ccc;
+  --text-dim: #666;
+  --divider: #2e2e2e;
+}
+
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; font-size: 14px; }
+
+#app {
+  display: grid;
+  grid-template-rows: 1fr 8px 260px;
+  height: 100vh;
+}
+
+#main-layout {
+  display: grid;
+  grid-template-columns: 55fr 8px 45fr;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* ── Panels ── */
+.panel { background: var(--panel-bg); overflow: hidden; position: relative; }
+
+#sim-panel { display: flex; flex-direction: column; min-height: 0; }
+
+#sim-canvas {
+  display: block;
+  flex: 1;
+  min-height: 0;
+}
+
+#chart-panel { display: flex; flex-direction: column; padding: 8px; min-height: 0; }
+
+#pop-chart { flex: 1; min-height: 0; }
+
+/* ── Dividers ── */
+.divider {
+  background: var(--divider);
+  cursor: col-resize;
+  z-index: 10;
+  transition: background 0.15s;
+}
+.divider:hover { background: #444; }
+#divider-v { cursor: col-resize; }
+#divider-h { cursor: row-resize; }
+
+/* ── Bottom controls ── */
+#controls {
+  background: var(--panel-bg);
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+  padding: 10px 16px;
+  align-items: start;
+  overflow-y: auto;
+}
+
+/* Sim buttons */
+#sim-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 110px;
+}
+
+button {
+  padding: 7px 14px;
+  border-radius: 5px;
+  border: 1px solid #444;
+  background: #252525;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  transition: background 0.1s;
+}
+button:hover { background: #333; }
+button.active { background: #3a3060; border-color: #6a5acd; color: #c0b0ff; }
+
+/* Counters */
+#counters {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.counter-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.counter-label { color: var(--text-dim); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+.counter-value { font-size: 18px; font-weight: 600; }
+#count-prey { color: var(--prey-color); }
+#count-pred { color: var(--pred-color); }
+#count-time { color: var(--rate-color); }
+
+/* Sliders */
+#sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 16px;
+}
+
+.slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  transition: border-color 0.2s, background 0.2s;
+}
+.slider-row.highlighted { border-color: #555; background: #1e1e1e; }
+
+.slider-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.slider-label span:first-child { color: var(--text-dim); }
+
+.prey-val { color: var(--prey-color); font-weight: 600; }
+.pred-val { color: var(--pred-color); font-weight: 600; }
+.rate-val { color: var(--rate-color); font-weight: 600; }
+
+input[type=range] {
+  width: 100%;
+  accent-color: var(--rate-color);
+  height: 4px;
+  cursor: pointer;
+}
+
+/* Formula */
+#formula {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 220px;
+  font-family: 'Georgia', serif;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  border-left: 1px solid var(--border);
+  padding-left: 14px;
+}
+
+.formula-line { display: flex; align-items: baseline; gap: 3px; flex-wrap: wrap; }
+
+.eq-prey { color: var(--prey-color); }
+.eq-pred { color: var(--pred-color); }
+.eq-rate { color: var(--rate-color); }
+.eq-op   { color: #888; }
+
+/* Tooltip */
+[data-tooltip] { position: relative; cursor: help; border-bottom: 1px dashed #555; }
+[data-tooltip]:hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #222;
+  color: #ddd;
+  border: 1px solid #444;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-family: system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 100;
+}
