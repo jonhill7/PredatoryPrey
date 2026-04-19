@@ -7,7 +7,11 @@ let chart = null;
 let animFrameId = null;
 let lastChartTick = -1;
 let simTickAccumulator = 0;
-const BASE_TICKS_PER_FRAME = 0.5;
+let lastFrameTime = 0;
+const TARGET_FPS = 30;
+const FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
+const BASE_TICKS_PER_SECOND = 12;
+const ACCEL_TICKS_PER_SECOND = 24;
 const CHART_INTERVAL = 5; // push a point every N sim ticks
 
 // ── DOM refs ───────────────────────────────────────────────────────────────────
@@ -18,6 +22,72 @@ const chartCanvas = document.getElementById('pop-chart');
 const btnStart = document.getElementById('btn-start');
 const btnReset = document.getElementById('btn-reset');
 const btnAccel = document.getElementById('btn-accel');
+
+const preyProfiles = {
+  rabbit: {
+    name: 'Meadow rabbit',
+    icon: '🐇',
+    traits: 'Fast breeder',
+    birthRate: 0.026,
+  },
+  mouse: {
+    name: 'Field mouse',
+    icon: '🐁',
+    traits: 'Very fast breeder',
+    birthRate: 0.040,
+  },
+  deer: {
+    name: 'Forest deer',
+    icon: '🦌',
+    traits: 'Slow breeder',
+    birthRate: 0.012,
+  },
+};
+
+const predatorProfiles = {
+  fox: {
+    name: 'Red fox',
+    icon: '🦊',
+    traits: 'Balanced hunter',
+    predationRate: 0.014,
+    predatorDeathRate: 0.095,
+    conversionEfficiency: 0.10,
+  },
+  lynx: {
+    name: 'Snow lynx',
+    icon: '🐈',
+    traits: 'Efficient stalker',
+    predationRate: 0.020,
+    predatorDeathRate: 0.120,
+    conversionEfficiency: 0.12,
+  },
+  wolf: {
+    name: 'Gray wolf',
+    icon: '🐺',
+    traits: 'Strong but costly',
+    predationRate: 0.027,
+    predatorDeathRate: 0.165,
+    conversionEfficiency: 0.14,
+  },
+};
+
+const profileSelects = {
+  prey: document.getElementById('sel-prey-profile'),
+  predator: document.getElementById('sel-predator-profile'),
+};
+
+const profileDisplays = {
+  prey: {
+    icon: document.getElementById('prey-profile-icon'),
+    name: document.getElementById('prey-profile-name'),
+    traits: document.getElementById('prey-profile-traits'),
+  },
+  predator: {
+    icon: document.getElementById('predator-profile-icon'),
+    name: document.getElementById('predator-profile-name'),
+    traits: document.getElementById('predator-profile-traits'),
+  },
+};
 
 const sliders = {
   birthRate:       document.getElementById('sl-birth-rate'),
@@ -37,14 +107,29 @@ const valueDisplays = {
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 function getParams() {
+  const preyProfile = preyProfiles[profileSelects.prey.value];
+  const predatorProfile = predatorProfiles[profileSelects.predator.value];
+
   return {
-    birthRate:          parseFloat(sliders.birthRate.value),
-    predationRate:      parseFloat(sliders.predationRate.value),
-    predatorDeathRate:  parseFloat(sliders.predatorDeathRate.value),
-    conversionEfficiency: 0.1,
+    birthRate:          preyProfile.birthRate,
+    predationRate:      predatorProfile.predationRate,
+    predatorDeathRate:  predatorProfile.predatorDeathRate,
+    conversionEfficiency: predatorProfile.conversionEfficiency,
+    preySpecies:        profileSelects.prey.value,
+    predatorSpecies:    profileSelects.predator.value,
     initialPrey:        parseInt(sliders.initialPrey.value),
     initialPredators:   parseInt(sliders.initialPredators.value),
   };
+}
+
+function updateProfileDisplay(kind) {
+  const profiles = kind === 'prey' ? preyProfiles : predatorProfiles;
+  const profile = profiles[profileSelects[kind].value];
+  const display = profileDisplays[kind];
+
+  display.icon.textContent = profile.icon;
+  display.name.textContent = profile.name;
+  display.traits.textContent = profile.traits;
 }
 
 function resizeCanvas() {
@@ -59,8 +144,8 @@ function resizeCanvas() {
   const scaleX = oldWidth ? canvas.width / oldWidth : 1;
   const scaleY = oldHeight ? canvas.height / oldHeight : 1;
   for (const agent of simState.prey.concat(simState.predators)) {
-    agent.x = clamp(agent.x * scaleX, 0, canvas.width);
-    agent.y = clamp(agent.y * scaleY, 0, canvas.height);
+    agent.x = wrap(agent.x * scaleX, canvas.width);
+    agent.y = wrap(agent.y * scaleY, canvas.height);
   }
   simState.width = canvas.width;
   simState.height = canvas.height;
@@ -73,6 +158,7 @@ function initSim() {
   odeState = { x: params.initialPrey, y: params.initialPredators };
   lastChartTick = -1;
   simTickAccumulator = 0;
+  lastFrameTime = 0;
   resetChart(chart);
   drawFrame(ctx, canvas.width, canvas.height, simState);
   updateCounters();
@@ -85,12 +171,20 @@ function updateCounters() {
 }
 
 // ── Animation loop ─────────────────────────────────────────────────────────────
-function tick() {
+function tick(timestamp) {
   if (!running) return;
 
+  if (lastFrameTime && timestamp - lastFrameTime < FRAME_INTERVAL_MS) {
+    animFrameId = requestAnimationFrame(tick);
+    return;
+  }
+
   try {
+    const elapsedMs = lastFrameTime ? timestamp - lastFrameTime : FRAME_INTERVAL_MS;
+    lastFrameTime = timestamp;
     const params = getParams();
-    simTickAccumulator += accelerate ? BASE_TICKS_PER_FRAME * 3 : BASE_TICKS_PER_FRAME;
+    const ticksPerSecond = accelerate ? ACCEL_TICKS_PER_SECOND : BASE_TICKS_PER_SECOND;
+    simTickAccumulator = Math.min(1, simTickAccumulator + elapsedMs * ticksPerSecond / 1000);
     const steps = Math.floor(simTickAccumulator);
     simTickAccumulator -= steps;
 
@@ -122,7 +216,8 @@ function tick() {
 btnStart.addEventListener('click', () => {
   running = !running;
   btnStart.textContent = running ? 'Pause' : 'Start';
-  if (running) tick();
+  lastFrameTime = 0;
+  if (running) animFrameId = requestAnimationFrame(tick);
 });
 
 btnReset.addEventListener('click', () => {
@@ -135,7 +230,7 @@ btnReset.addEventListener('click', () => {
 btnAccel.addEventListener('click', () => {
   accelerate = !accelerate;
   btnAccel.classList.toggle('active', accelerate);
-  btnAccel.textContent = accelerate ? 'Speed: 3×' : 'Speed: 1×';
+  btnAccel.textContent = accelerate ? 'Speed: 2×' : 'Speed: 1×';
 });
 
 // Slider labels
@@ -145,6 +240,14 @@ for (const [key, el] of Object.entries(sliders)) {
       ['initialPrey', 'initialPredators'].includes(key) ? 0 : 3
     );
   });
+}
+
+for (const kind of Object.keys(profileSelects)) {
+  profileSelects[kind].addEventListener('change', () => {
+    updateProfileDisplay(kind);
+    if (!running) initSim();
+  });
+  updateProfileDisplay(kind);
 }
 
 // ── Draggable dividers ─────────────────────────────────────────────────────────
@@ -184,12 +287,18 @@ makeDraggable(document.getElementById('divider-h'), '#app', 'horizontal');
 document.querySelectorAll('[data-slider]').forEach(term => {
   const sliderId = term.dataset.slider;
   term.addEventListener('mouseenter', () => {
-    document.getElementById(sliderId)?.closest('.slider-row')?.classList.add('highlighted');
+    getControlForFormulaTerm(sliderId)?.classList.add('highlighted');
   });
   term.addEventListener('mouseleave', () => {
-    document.getElementById(sliderId)?.closest('.slider-row')?.classList.remove('highlighted');
+    getControlForFormulaTerm(sliderId)?.classList.remove('highlighted');
   });
 });
+
+function getControlForFormulaTerm(id) {
+  if (id === 'sl-birth-rate') return document.getElementById('prey-profile-control');
+  if (id === 'sl-predation-rate' || id === 'sl-pred-death') return document.getElementById('predator-profile-control');
+  return document.getElementById(id)?.closest('.control-row, .slider-row');
+}
 
 // ── Init ───────────────────────────────────────────────────────────────────────
 chart = createChart(chartCanvas);
