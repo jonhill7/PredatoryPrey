@@ -171,6 +171,15 @@ function createInitialState(params, width, height) {
     prey,
     predators,
     dead: [],
+    stats: {
+      preyBirths: 0,
+      preyDeathsToPredation: 0,
+      predatorBirths: 0,
+      predatorDeaths: 0,
+      preyTime: 0,
+      predatorTime: 0,
+      predationTime: 0,
+    },
     selectedId: null,
     selectedSnapshot: null,
     t: 0,
@@ -178,6 +187,21 @@ function createInitialState(params, width, height) {
     height,
     preyGrid: null,
   };
+}
+
+function ensureStats(state) {
+  if (!state.stats) {
+    state.stats = {
+      preyBirths: 0,
+      preyDeathsToPredation: 0,
+      predatorBirths: 0,
+      predatorDeaths: 0,
+      preyTime: 0,
+      predatorTime: 0,
+      predationTime: 0,
+    };
+  }
+  return state.stats;
 }
 
 function buildPreyGrid(state) {
@@ -475,6 +499,13 @@ function rememberDeath(state, creature, reason) {
 }
 
 function updateAgents(state, params, dt = 1 / 8) {
+  const stats = ensureStats(state);
+  const preyCount = state.prey.length;
+  const predatorCount = state.predators.length;
+  stats.preyTime += preyCount * dt;
+  stats.predatorTime += predatorCount * dt;
+  stats.predationTime += preyCount * predatorCount * dt;
+
   state.t += dt;
   buildPreyGrid(state);
   const eatenPrey = state.eatenPrey || [];
@@ -492,11 +523,14 @@ function updateAgents(state, params, dt = 1 / 8) {
   for (const prey of state.prey) updatePrey(prey, state, params, dt, newPrey);
   buildPreyGrid(state);
   for (const predator of state.predators) updatePredator(predator, state, params, dt, eatenPrey, newPredators);
+  stats.preyBirths += newPrey.length;
+  stats.predatorBirths += newPredators.length;
 
   let writePrey = 0;
   for (let i = 0; i < state.prey.length; i++) {
     const prey = state.prey[i];
     if (eatenPrey[i]) {
+      stats.preyDeathsToPredation++;
       rememberDeath(state, prey, 'eaten');
     } else if (prey.age > prey.maxAge) {
       rememberDeath(state, prey, 'old age');
@@ -512,8 +546,10 @@ function updateAgents(state, params, dt = 1 / 8) {
   for (let i = 0; i < state.predators.length; i++) {
     const pred = state.predators[i];
     if (pred.age > pred.maxAge) {
+      stats.predatorDeaths++;
       rememberDeath(state, pred, 'old age');
     } else if (pred.energy <= 0) {
+      stats.predatorDeaths++;
       rememberDeath(state, pred, 'hunger');
     } else {
       state.predators[writePred++] = pred;

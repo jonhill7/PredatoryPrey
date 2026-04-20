@@ -2,6 +2,7 @@
 
 const CHART_PREY_COLOR = '#4caf93';
 const CHART_PRED_COLOR = '#e05c5c';
+const MIN_AXIS_MAX = 10;
 
 function createChart(canvas) {
   const ctx = canvas.getContext('2d');
@@ -22,7 +23,7 @@ function createChart(canvas) {
           tension: 0.3,
         },
         {
-          label: 'Prey (ODE)',
+          label: 'Prey forecast',
           data: [],
           borderColor: CHART_PREY_COLOR,
           backgroundColor: 'transparent',
@@ -43,7 +44,7 @@ function createChart(canvas) {
           tension: 0.3,
         },
         {
-          label: 'Predators (ODE)',
+          label: 'Predator forecast',
           data: [],
           borderColor: CHART_PRED_COLOR,
           backgroundColor: 'transparent',
@@ -100,25 +101,34 @@ function createChart(canvas) {
   return chart;
 }
 
-function pushDataPoint(chart, t, preyCount, predCount, odePreyCount, odePredCount) {
-  const MAX_POINTS = 400;
+function setForecastChart(chart, actualPoints, forecastPoints) {
+  const labels = actualPoints.map(p => p.t).concat(forecastPoints.slice(1).map(p => p.t));
+  const actualLength = actualPoints.length;
+  const futureLength = Math.max(0, forecastPoints.length - 1);
+  const futurePadding = Array(futureLength).fill(null);
+  const pastPadding = Array(Math.max(0, actualLength - 1)).fill(null);
+  const allPoints = actualPoints.concat(forecastPoints);
+  const preyMax = Math.max(MIN_AXIS_MAX, ...allPoints.map(p => p.prey));
+  const predMax = Math.max(MIN_AXIS_MAX, ...allPoints.map(p => p.predators));
+  chart.$maxPrey = Math.max(chart.$maxPrey ?? MIN_AXIS_MAX, preyMax);
+  chart.$maxPredators = Math.max(chart.$maxPredators ?? MIN_AXIS_MAX, predMax);
 
-  chart.data.labels.push(t);
-  chart.data.datasets[0].data.push(preyCount);
-  chart.data.datasets[1].data.push(odePreyCount);
-  chart.data.datasets[2].data.push(predCount);
-  chart.data.datasets[3].data.push(odePredCount);
-
-  if (chart.data.labels.length > MAX_POINTS) {
-    chart.data.labels.shift();
-    for (const ds of chart.data.datasets) ds.data.shift();
-  }
-
+  chart.data.labels = labels;
+  chart.data.datasets[0].data = actualPoints.map(p => p.prey).concat(futurePadding);
+  chart.data.datasets[1].data = pastPadding.concat(forecastPoints.map(p => p.prey));
+  chart.data.datasets[2].data = actualPoints.map(p => p.predators).concat(futurePadding);
+  chart.data.datasets[3].data = pastPadding.concat(forecastPoints.map(p => p.predators));
+  chart.options.scales.yPrey.max = Math.ceil(chart.$maxPrey * 1.1);
+  chart.options.scales.yPred.max = Math.ceil(chart.$maxPredators * 1.1);
   chart.update('none');
 }
 
 function resetChart(chart) {
   chart.data.labels = [];
   for (const ds of chart.data.datasets) ds.data = [];
+  chart.$maxPrey = MIN_AXIS_MAX;
+  chart.$maxPredators = MIN_AXIS_MAX;
+  chart.options.scales.yPrey.max = undefined;
+  chart.options.scales.yPred.max = undefined;
   chart.update('none');
 }

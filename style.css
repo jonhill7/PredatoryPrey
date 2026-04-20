@@ -260,6 +260,7 @@ button.active { background: #3a3060; border-color: #6a5acd; color: #c0b0ff; }
 .profile-stat {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 6px;
   min-width: 0;
   font-size: 10px;
@@ -267,6 +268,7 @@ button.active { background: #3a3060; border-color: #6a5acd; color: #c0b0ff; }
 }
 .profile-stat span {
   color: var(--text-dim);
+  white-space: nowrap;
 }
 .profile-stat strong {
   color: var(--text);
@@ -331,6 +333,50 @@ input[type=range] {
 }
 
 .formula-line { display: flex; align-items: baseline; gap: 3px; flex-wrap: wrap; }
+
+.ode-estimates {
+  display: grid;
+  gap: 5px;
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  font-family: system-ui, sans-serif;
+}
+
+.ode-estimate-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.ode-estimate-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(38px, 1fr));
+  gap: 5px;
+}
+
+.ode-estimate-grid > span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(255,255,255,0.03);
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 1.15;
+}
+
+.ode-estimate-grid strong {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .eq-prey { color: var(--prey-color); }
 .eq-pred { color: var(--pred-color); }

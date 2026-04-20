@@ -1,6 +1,5 @@
 // ── State ──────────────────────────────────────────────────────────────────────
 let simState = null;
-let odeState = { x: 0, y: 0 };
 let running = false;
 let speedIndex = 0;
 let chart = null;
@@ -8,10 +7,13 @@ let animFrameId = null;
 let lastChartTick = -1;
 let simStepAccumulator = 0;
 let lastFrameTime = 0;
+let populationHistory = [];
 const SIM_STEP_SECONDS = 1 / 16;
 const TIME_SCALES = [0.84, 1.68, 4.2];
 const SPEED_LABELS = ['Speed: 1×', 'Speed: 2×', 'Speed: 5×'];
-const CHART_INTERVAL = 5; // push a point every N sim ticks
+const CHART_INTERVAL = 1; // push a point every N sim ticks
+const CHART_HISTORY_TICKS = 100;
+const CHART_FORECAST_TICKS = 100;
 
 // ── DOM refs ───────────────────────────────────────────────────────────────────
 const canvas = document.getElementById('sim-canvas');
@@ -28,6 +30,13 @@ const trackerAge = document.getElementById('tracker-age');
 const trackerEnergy = document.getElementById('tracker-energy');
 const trackerMeals = document.getElementById('tracker-meals');
 const trackerOffspring = document.getElementById('tracker-offspring');
+const odeEstimateEls = {
+  alpha: document.getElementById('est-alpha'),
+  beta: document.getElementById('est-beta'),
+  delta: document.getElementById('est-delta'),
+  gamma: document.getElementById('est-gamma'),
+  sample: document.getElementById('est-sample'),
+};
 
 const preyProfiles = {
   rabbit: {
@@ -143,23 +152,101 @@ function updateProfileDisplay(kind) {
 
 function profileStatsMarkup(kind, species) {
   const cfg = SPECIES_CONFIG[species];
+  const life = `${Math.round(cfg.maxAge[0])}-${Math.round(cfg.maxAge[1])}s`;
+  const cooldown = `${Math.round(cfg.reproduceCooldown[0])}-${Math.round(cfg.reproduceCooldown[1])}s`;
+  const pct = value => `${Math.round(value * 100)}%`;
   const stats = kind === 'prey'
     ? [
-        ['Move', cfg.speed],
-        ['Flee', cfg.fleeSpeed],
-        ['Life', `${Math.round(cfg.maxAge[0])}-${Math.round(cfg.maxAge[1])}s`],
-        ['Cooldown', `${Math.round(cfg.reproduceCooldown[0])}-${Math.round(cfg.reproduceCooldown[1])}s`],
+        ['Births', cooldown],
+        ['Escape', cfg.fleeSpeed],
+        ['Hesitates', `${pct(PREY_SLOW_REACTION_CHANCE)}-${pct(0.54)}`],
+        ['Life', life],
       ]
     : [
-        ['Move', cfg.speed],
-        ['Hunt', cfg.huntSpeed],
-        ['Range', `${Math.round(PRED_DETECT_RADIUS * 0.46)}-${Math.round(PRED_DETECT_RADIUS * 1.18)}`],
-        ['Life', `${Math.round(cfg.maxAge[0])}-${Math.round(cfg.maxAge[1])}s`],
+        ['Chase', cfg.huntSpeed],
+        ['Search', `${Math.round(PRED_DETECT_RADIUS * 0.45)}-${Math.round(PRED_DETECT_RADIUS * 2.35)}`],
+        ['Meal', cfg.mealEnergy],
+        ['Births', `energy ${cfg.birthEnergy}+`],
+        ['Drain', `${cfg.energyDrain}/s`],
+        ['Life', life],
       ];
 
   return stats.map(([label, value]) => (
     `<span class="profile-stat"><span>${label}</span><strong>${value}</strong></span>`
   )).join('');
+}
+
+function estimateOdeParams(stats) {
+  return {
+    alpha: stats.preyTime > 0 ? stats.preyBirths / stats.preyTime : NaN,
+    beta: stats.predationTime > 0 ? stats.preyDeathsToPredation / stats.predationTime : NaN,
+    delta: stats.preyDeathsToPredation > 0 ? stats.predatorBirths / stats.preyDeathsToPredation : NaN,
+    gamma: stats.predatorTime > 0 ? stats.predatorDeaths / stats.predatorTime : NaN,
+  };
+}
+
+function estimatedForecastParams() {
+  const estimates = estimateOdeParams(simState.stats);
+  return {
+    birthRate: Number.isFinite(estimates.alpha) ? estimates.alpha : 0,
+    predationRate: Number.isFinite(estimates.beta) ? estimates.beta : 0,
+    conversionEfficiency: Number.isFinite(estimates.delta) ? estimates.delta : 0,
+    predatorDeathRate: Number.isFinite(estimates.gamma) ? estimates.gamma : 0,
+  };
+}
+
+function forecastPopulation(points) {
+  if (!points.length) return [];
+
+  const params = estimatedForecastParams();
+  const last = points[points.length - 1];
+  let x = last.prey;
+  let y = last.predators;
+  const forecast = [{ t: last.t, prey: x, predators: y }];
+
+  for (let i = 1; i <= CHART_FORECAST_TICKS; i++) {
+    const next = odeStep(x, y, params, CHART_INTERVAL);
+    x = Math.min(MAX_PREY, Math.max(0, next.x));
+    y = Math.min(MAX_PREDATORS, Math.max(0, next.y));
+    forecast.push({ t: last.t + i * CHART_INTERVAL, prey: Math.round(x), predators: Math.round(y) });
+  }
+
+  return forecast;
+}
+
+function recordPopulationPoint(force = false) {
+  if (!simState) return;
+
+  const tick = Math.floor(simState.t);
+  if (!force && tick - lastChartTick < CHART_INTERVAL) return;
+
+  populationHistory.push({
+    t: tick,
+    prey: simState.prey.length,
+    predators: simState.predators.length,
+  });
+  lastChartTick = tick;
+
+  const minTick = tick - CHART_HISTORY_TICKS;
+  populationHistory = populationHistory.filter(point => point.t >= minTick);
+  setForecastChart(chart, populationHistory, forecastPopulation(populationHistory));
+}
+
+function formatEstimate(value) {
+  if (!Number.isFinite(value)) return '--';
+  if (value === 0) return '0';
+  if (Math.abs(value) < 0.001) return value.toExponential(1);
+  return value.toFixed(3);
+}
+
+function updateOdeEstimates() {
+  if (!simState?.stats) return;
+  const estimates = estimateOdeParams(simState.stats);
+  odeEstimateEls.alpha.textContent = formatEstimate(estimates.alpha);
+  odeEstimateEls.beta.textContent = formatEstimate(estimates.beta);
+  odeEstimateEls.delta.textContent = formatEstimate(estimates.delta);
+  odeEstimateEls.gamma.textContent = formatEstimate(estimates.gamma);
+  odeEstimateEls.sample.textContent = `${simState.t.toFixed(0)}s sampled`;
 }
 
 function resizeCanvas() {
@@ -185,12 +272,13 @@ function initSim() {
   resizeCanvas();
   const params = getParams();
   simState = createInitialState(params, canvas.width, canvas.height);
-  odeState = { x: params.initialPrey, y: params.initialPredators };
   lastChartTick = -1;
+  populationHistory = [];
   simStepAccumulator = 0;
   lastFrameTime = 0;
   resetChart(chart);
   drawFrame(ctx, canvas.width, canvas.height, simState, null);
+  recordPopulationPoint(true);
   updateCounters();
   updateTracker();
 }
@@ -199,6 +287,7 @@ function updateCounters() {
   document.getElementById('count-prey').textContent = simState.prey.length;
   document.getElementById('count-pred').textContent = simState.predators.length;
   document.getElementById('count-time').textContent = simState.t.toFixed(1);
+  updateOdeEstimates();
 }
 
 // ── Animation loop ─────────────────────────────────────────────────────────────
@@ -216,14 +305,7 @@ function tick(timestamp) {
 
     for (let s = 0; s < steps; s++) {
       updateAgents(simState, params, SIM_STEP_SECONDS);
-      odeState = odeStep(odeState.x, odeState.y, params, SIM_STEP_SECONDS);
-
-      if (Math.floor(simState.t) - lastChartTick >= CHART_INTERVAL) {
-        pushDataPoint(chart, simState.t,
-          simState.prey.length, simState.predators.length,
-          Math.round(odeState.x), Math.round(odeState.y));
-        lastChartTick = Math.floor(simState.t);
-      }
+      recordPopulationPoint();
     }
 
     const selected = simState.selectedId ? findCreatureById(simState, simState.selectedId) : null;
