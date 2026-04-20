@@ -36,6 +36,62 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
   display: block;
   flex: 1;
   min-height: 0;
+  cursor: crosshair;
+}
+
+.tracker-panel {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 210px;
+  padding: 10px;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 7px;
+  background: rgba(16, 20, 18, .78);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 24px rgba(0,0,0,.28);
+  pointer-events: none;
+}
+.tracker-panel.empty {
+  opacity: .72;
+}
+.tracker-kicker {
+  color: var(--text-dim);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.tracker-title {
+  margin-top: 3px;
+  color: #f1f1f1;
+  font-weight: 700;
+  font-size: 15px;
+}
+.tracker-state {
+  margin-top: 2px;
+  color: #9ca09c;
+  font-size: 12px;
+}
+.tracker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+.tracker-grid div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.tracker-grid span {
+  color: var(--text-dim);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+.tracker-grid strong {
+  color: var(--text);
+  font-size: 13px;
 }
 
 #chart-panel { display: flex; flex-direction: column; padding: 8px; min-height: 0; }

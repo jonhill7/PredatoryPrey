@@ -2,16 +2,15 @@
 let simState = null;
 let odeState = { x: 0, y: 0 };
 let running = false;
-let accelerate = false;
+let speedIndex = 0;
 let chart = null;
 let animFrameId = null;
 let lastChartTick = -1;
-let simTickAccumulator = 0;
+let simStepAccumulator = 0;
 let lastFrameTime = 0;
-const TARGET_FPS = 30;
-const FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
-const BASE_TICKS_PER_SECOND = 12;
-const ACCEL_TICKS_PER_SECOND = 24;
+const SIM_STEP_SECONDS = 1 / 16;
+const TIME_SCALES = [0.42, 0.84, 2.1];
+const SPEED_LABELS = ['Speed: 1×', 'Speed: 2×', 'Speed: 5×'];
 const CHART_INTERVAL = 5; // push a point every N sim ticks
 
 // ── DOM refs ───────────────────────────────────────────────────────────────────
@@ -22,25 +21,32 @@ const chartCanvas = document.getElementById('pop-chart');
 const btnStart = document.getElementById('btn-start');
 const btnReset = document.getElementById('btn-reset');
 const btnAccel = document.getElementById('btn-accel');
+const trackerPanel = document.getElementById('tracker-panel');
+const trackerTitle = document.getElementById('tracker-title');
+const trackerState = document.getElementById('tracker-state');
+const trackerAge = document.getElementById('tracker-age');
+const trackerEnergy = document.getElementById('tracker-energy');
+const trackerMeals = document.getElementById('tracker-meals');
+const trackerOffspring = document.getElementById('tracker-offspring');
 
 const preyProfiles = {
   rabbit: {
     name: 'Meadow rabbit',
     icon: '🐇',
     traits: 'Fast breeder',
-    birthRate: 0.026,
+    birthRate: 0.038,
   },
   mouse: {
     name: 'Field mouse',
     icon: '🐁',
     traits: 'Very fast breeder',
-    birthRate: 0.040,
+    birthRate: 0.055,
   },
   deer: {
     name: 'Forest deer',
     icon: '🦌',
     traits: 'Slow breeder',
-    birthRate: 0.012,
+    birthRate: 0.020,
   },
 };
 
@@ -49,25 +55,25 @@ const predatorProfiles = {
     name: 'Red fox',
     icon: '🦊',
     traits: 'Balanced hunter',
-    predationRate: 0.014,
-    predatorDeathRate: 0.095,
-    conversionEfficiency: 0.10,
+    predationRate: 0.011,
+    predatorDeathRate: 0.125,
+    conversionEfficiency: 0.075,
   },
   lynx: {
     name: 'Snow lynx',
     icon: '🐈',
     traits: 'Efficient stalker',
-    predationRate: 0.020,
-    predatorDeathRate: 0.120,
-    conversionEfficiency: 0.12,
+    predationRate: 0.016,
+    predatorDeathRate: 0.150,
+    conversionEfficiency: 0.09,
   },
   wolf: {
     name: 'Gray wolf',
     icon: '🐺',
     traits: 'Strong but costly',
-    predationRate: 0.027,
-    predatorDeathRate: 0.165,
-    conversionEfficiency: 0.14,
+    predationRate: 0.022,
+    predatorDeathRate: 0.195,
+    conversionEfficiency: 0.105,
   },
 };
 
@@ -111,9 +117,9 @@ function getParams() {
   const predatorProfile = predatorProfiles[profileSelects.predator.value];
 
   return {
-    birthRate:          preyProfile.birthRate,
-    predationRate:      predatorProfile.predationRate,
-    predatorDeathRate:  predatorProfile.predatorDeathRate,
+    birthRate:          parseFloat(sliders.birthRate.value),
+    predationRate:      parseFloat(sliders.predationRate.value),
+    predatorDeathRate:  parseFloat(sliders.predatorDeathRate.value),
     conversionEfficiency: predatorProfile.conversionEfficiency,
     preySpecies:        profileSelects.prey.value,
     predatorSpecies:    profileSelects.predator.value,
@@ -157,51 +163,49 @@ function initSim() {
   simState = createInitialState(params, canvas.width, canvas.height);
   odeState = { x: params.initialPrey, y: params.initialPredators };
   lastChartTick = -1;
-  simTickAccumulator = 0;
+  simStepAccumulator = 0;
   lastFrameTime = 0;
   resetChart(chart);
-  drawFrame(ctx, canvas.width, canvas.height, simState);
+  drawFrame(ctx, canvas.width, canvas.height, simState, null);
   updateCounters();
+  updateTracker();
 }
 
 function updateCounters() {
   document.getElementById('count-prey').textContent = simState.prey.length;
   document.getElementById('count-pred').textContent = simState.predators.length;
-  document.getElementById('count-time').textContent = simState.t;
+  document.getElementById('count-time').textContent = simState.t.toFixed(1);
 }
 
 // ── Animation loop ─────────────────────────────────────────────────────────────
 function tick(timestamp) {
   if (!running) return;
 
-  if (lastFrameTime && timestamp - lastFrameTime < FRAME_INTERVAL_MS) {
-    animFrameId = requestAnimationFrame(tick);
-    return;
-  }
-
   try {
-    const elapsedMs = lastFrameTime ? timestamp - lastFrameTime : FRAME_INTERVAL_MS;
+    const elapsedMs = Math.min(80, lastFrameTime ? timestamp - lastFrameTime : 16.67);
     lastFrameTime = timestamp;
     const params = getParams();
-    const ticksPerSecond = accelerate ? ACCEL_TICKS_PER_SECOND : BASE_TICKS_PER_SECOND;
-    simTickAccumulator = Math.min(1, simTickAccumulator + elapsedMs * ticksPerSecond / 1000);
-    const steps = Math.floor(simTickAccumulator);
-    simTickAccumulator -= steps;
+    const timeScale = TIME_SCALES[speedIndex];
+    simStepAccumulator += elapsedMs / 1000 * timeScale;
+    let steps = Math.min(2, Math.floor(simStepAccumulator / SIM_STEP_SECONDS));
+    simStepAccumulator -= steps * SIM_STEP_SECONDS;
 
     for (let s = 0; s < steps; s++) {
-      updateAgents(simState, params);
-      odeState = odeStep(odeState.x, odeState.y, params);
+      updateAgents(simState, params, SIM_STEP_SECONDS);
+      odeState = odeStep(odeState.x, odeState.y, params, SIM_STEP_SECONDS);
 
-      if (simState.t - lastChartTick >= CHART_INTERVAL) {
+      if (Math.floor(simState.t) - lastChartTick >= CHART_INTERVAL) {
         pushDataPoint(chart, simState.t,
           simState.prey.length, simState.predators.length,
           Math.round(odeState.x), Math.round(odeState.y));
-        lastChartTick = simState.t;
+        lastChartTick = Math.floor(simState.t);
       }
     }
 
-    drawFrame(ctx, canvas.width, canvas.height, simState);
+    const selected = simState.selectedId ? findCreatureById(simState, simState.selectedId) : null;
+    drawFrame(ctx, canvas.width, canvas.height, simState, selected, timestamp);
     updateCounters();
+    updateTracker();
   } catch (e) {
     console.error('Simulation error:', e);
     running = false;
@@ -228,10 +232,49 @@ btnReset.addEventListener('click', () => {
 });
 
 btnAccel.addEventListener('click', () => {
-  accelerate = !accelerate;
-  btnAccel.classList.toggle('active', accelerate);
-  btnAccel.textContent = accelerate ? 'Speed: 2×' : 'Speed: 1×';
+  speedIndex = (speedIndex + 1) % TIME_SCALES.length;
+  btnAccel.classList.toggle('active', speedIndex > 0);
+  btnAccel.textContent = SPEED_LABELS[speedIndex];
 });
+
+canvas.addEventListener('click', e => {
+  if (!simState) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * canvas.width / rect.width;
+  const y = (e.clientY - rect.top) * canvas.height / rect.height;
+  const creature = findCreatureAt(simState, x, y, 18);
+  simState.selectedId = creature ? creature.id : null;
+  simState.selectedSnapshot = null;
+  drawFrame(ctx, canvas.width, canvas.height, simState, creature);
+  updateTracker();
+});
+
+function updateTracker() {
+  if (!simState) return;
+  const selected = simState.selectedId ? findCreatureById(simState, simState.selectedId) : null;
+  const snapshot = selected ? null : simState.selectedSnapshot;
+
+  if (!selected && !snapshot) {
+    trackerPanel.classList.add('empty');
+    trackerTitle.textContent = 'Click a creature';
+    trackerState.textContent = 'Follow one life at 60fps';
+    trackerAge.textContent = '--';
+    trackerEnergy.textContent = '--';
+    trackerMeals.textContent = '--';
+    trackerOffspring.textContent = '--';
+    return;
+  }
+
+  const creature = selected || snapshot;
+  const cfg = SPECIES_CONFIG[creature.species];
+  trackerPanel.classList.remove('empty');
+  trackerTitle.textContent = `#${creature.id} ${cfg.label}`;
+  trackerState.textContent = selected ? `${creature.state} / ${creature.mood}` : `died: ${creature.deathReason}`;
+  trackerAge.textContent = `${creature.age.toFixed(1)}s`;
+  trackerEnergy.textContent = selected ? `${Math.round(creature.energy)}%` : '--';
+  trackerMeals.textContent = creature.meals ?? 0;
+  trackerOffspring.textContent = creature.offspring ?? 0;
+}
 
 // Slider labels
 for (const [key, el] of Object.entries(sliders)) {
@@ -274,7 +317,7 @@ function makeDraggable(divider, containerSelector, direction) {
       container.style.gridTemplateRows = `${pct}fr 8px ${100 - pct}fr`;
     }
     resizeCanvas();
-    if (simState) drawFrame(ctx, canvas.width, canvas.height, simState);
+    if (simState) drawFrame(ctx, canvas.width, canvas.height, simState, simState.selectedId ? findCreatureById(simState, simState.selectedId) : null);
   });
 
   document.addEventListener('mouseup', () => { dragging = false; });
@@ -307,5 +350,5 @@ requestAnimationFrame(() => initSim());
 
 window.addEventListener('resize', () => {
   resizeCanvas();
-  if (simState) drawFrame(ctx, canvas.width, canvas.height, simState);
+  if (simState) drawFrame(ctx, canvas.width, canvas.height, simState, simState.selectedId ? findCreatureById(simState, simState.selectedId) : null);
 });
