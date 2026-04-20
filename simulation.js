@@ -11,13 +11,14 @@ const PREY_FLEE_SECONDS = 2.4;
 const EAT_SECONDS = 1.2;
 const REPRODUCE_SECONDS = 1.4;
 const TRACK_HISTORY_LIMIT = 130;
+const PREY_SLOW_REACTION_CHANCE = 0.14;
 
 const SPECIES_CONFIG = {
   rabbit: {
     label: 'Meadow rabbit',
     role: 'prey',
-    speed: 28,
-    fleeSpeed: 56,
+    speed: 30,
+    fleeSpeed: 59,
     maxAge: [34, 58],
     energyDrain: 1.8,
     birthEnergy: 68,
@@ -29,8 +30,8 @@ const SPECIES_CONFIG = {
   mouse: {
     label: 'Field mouse',
     role: 'prey',
-    speed: 32,
-    fleeSpeed: 63,
+    speed: 34,
+    fleeSpeed: 66,
     maxAge: [24, 42],
     energyDrain: 2.3,
     birthEnergy: 62,
@@ -42,8 +43,8 @@ const SPECIES_CONFIG = {
   deer: {
     label: 'Forest deer',
     role: 'prey',
-    speed: 24,
-    fleeSpeed: 51,
+    speed: 26,
+    fleeSpeed: 54,
     maxAge: [44, 78],
     energyDrain: 1.35,
     birthEnergy: 76,
@@ -56,8 +57,8 @@ const SPECIES_CONFIG = {
     label: 'Red fox',
     role: 'predator',
     speed: 42,
-    huntSpeed: 74,
-    maxAge: [44, 76],
+    huntSpeed: 78,
+    maxAge: [31, 53],
     energyDrain: 3.6,
     huntEnergy: 42,
     mealEnergy: 47,
@@ -69,8 +70,8 @@ const SPECIES_CONFIG = {
     label: 'Snow lynx',
     role: 'predator',
     speed: 38,
-    huntSpeed: 80,
-    maxAge: [48, 82],
+    huntSpeed: 84,
+    maxAge: [34, 57],
     energyDrain: 4.0,
     huntEnergy: 46,
     mealEnergy: 53,
@@ -82,8 +83,8 @@ const SPECIES_CONFIG = {
     label: 'Gray wolf',
     role: 'predator',
     speed: 35,
-    huntSpeed: 86,
-    maxAge: [54, 92],
+    huntSpeed: 90,
+    maxAge: [38, 64],
     energyDrain: 4.5,
     huntEnergy: 50,
     mealEnergy: 59,
@@ -273,6 +274,11 @@ function nearbySameSpeciesCount(creature, group, state, radius) {
   return count;
 }
 
+function slowPreyReactionChance(prey, state) {
+  const nearbyPrey = nearbySameSpeciesCount(prey, state.prey, state, 70);
+  return clamp(PREY_SLOW_REACTION_CHANCE + nearbyPrey * 0.08, PREY_SLOW_REACTION_CHANCE, 0.54);
+}
+
 function steer(creature, dx, dy, desiredSpeed, dt, agility = 4) {
   const mag = Math.sqrt(dx * dx + dy * dy) || 1;
   const desiredVx = dx / mag * desiredSpeed;
@@ -294,6 +300,58 @@ function limitSpeed(creature, maxSpeed) {
     creature.vx = creature.vx / mag * maxSpeed;
     creature.vy = creature.vy / mag * maxSpeed;
   }
+}
+
+function predatorCompetitionFactor(predator, state) {
+  return clamp(1.18 - Math.max(0, state.predators.length - 1) * 0.025, 0.46, 1.18);
+}
+
+function predatorOpportunityFactor(state) {
+  const preyPerPredator = state.prey.length / Math.max(1, state.predators.length);
+  const abundance = state.prey.length / 180;
+  const imbalance = preyPerPredator / 18;
+  return clamp(0.62 + abundance * 0.45 + imbalance * 0.65, 0.55, 2.25);
+}
+
+function predatorAggressionFactor(predator, state) {
+  return clamp(predatorCompetitionFactor(predator, state) * predatorOpportunityFactor(state), 0.45, 2.35);
+}
+
+function predatorHuntRange(predator, state) {
+  return PRED_DETECT_RADIUS * predatorAggressionFactor(predator, state);
+}
+
+function predatorHuntThreshold(predator, cfg, state) {
+  const preyAvailability = clamp(state.prey.length / 160, 0, 1);
+  const abundantPreyThreshold = cfg.huntEnergy + (96 - cfg.huntEnergy) * preyAvailability;
+  return clamp(abundantPreyThreshold * predatorAggressionFactor(predator, state), cfg.huntEnergy * 0.45, 98);
+}
+
+function predatorCatchChance(predator, state, params, dt) {
+  return clamp(params.predationRate * 26 * predatorAggressionFactor(predator, state) * dt, 0.01, 0.92);
+}
+
+function predatorReproductionChance(predator, cfg, params, dt) {
+  const surplus = clamp((predator.energy - cfg.birthEnergy) / Math.max(1, 100 - cfg.birthEnergy), 0, 1);
+  const mealBonus = clamp(predator.meals / 4, 0.25, 1);
+  return params.conversionEfficiency * dt * (0.55 + 3.2 * surplus * surplus) * mealBonus;
+}
+
+function predatorOffspringCount(predator, cfg) {
+  const surplus = clamp((predator.energy - cfg.birthEnergy) / Math.max(1, 100 - cfg.birthEnergy), 0, 1);
+  let count = 1;
+  if (predator.meals >= 2 && Math.random() < surplus * 0.75) count++;
+  if (predator.meals >= 4 && Math.random() < surplus * 0.45) count++;
+  return count;
+}
+
+function predatorBirthCost(cfg, offspringCount) {
+  return cfg.birthCost * (0.75 + 0.35 * (offspringCount - 1));
+}
+
+function predatorReproductionCooldown(predator, cfg) {
+  const surplus = clamp((predator.energy - cfg.birthEnergy) / Math.max(1, 100 - cfg.birthEnergy), 0, 1);
+  return rand(cfg.reproduceCooldown[0], cfg.reproduceCooldown[1]) * (1 - 0.78 * surplus);
 }
 
 function updateCreatureBase(creature, cfg, state, dt) {
@@ -321,14 +379,12 @@ function setState(creature, state, mood = creature.mood) {
 function updatePrey(prey, state, params, dt, births) {
   const cfg = SPECIES_CONFIG[prey.species];
   const threat = nearestPredator(state, prey, PREY_DETECT_RADIUS);
-  const mate = findMate(prey, state.prey, state);
-  const herdMates = nearbySameSpeciesCount(prey, state.prey, state, MATE_RADIUS * 1.4);
 
   if (prey.state === 'reproduce') {
     prey.vx *= 0.86;
     prey.vy *= 0.86;
     if (prey.stateTime >= REPRODUCE_SECONDS) setState(prey, 'wander', 'calm');
-  } else if (state.prey.length + births.length < MAX_PREY && prey.cooldown <= 0 && prey.energy >= cfg.restStartEnergy && herdMates > 0 && Math.random() < params.birthRate * dt * 9) {
+  } else if (state.prey.length + births.length < MAX_PREY && prey.cooldown <= 0 && prey.energy >= cfg.restStartEnergy && Math.random() < params.birthRate * dt * 9) {
     prey.energy -= cfg.birthCost;
     prey.cooldown = rand(cfg.reproduceCooldown[0], cfg.reproduceCooldown[1]);
     prey.offspring++;
@@ -337,18 +393,10 @@ function updatePrey(prey, state, params, dt, births) {
   } else if (threat) {
     const dx = wrappedDelta(threat.x, prey.x, state.width);
     const dy = wrappedDelta(threat.y, prey.y, state.height);
-    steer(prey, dx, dy, cfg.fleeSpeed, dt, 7);
+    const reactionSpeed = Math.random() < slowPreyReactionChance(prey, state) ? cfg.fleeSpeed * 0.38 : cfg.fleeSpeed;
+    const reactionAgility = reactionSpeed < cfg.fleeSpeed ? 2.8 : 7;
+    steer(prey, dx, dy, reactionSpeed, dt, reactionAgility);
     setState(prey, 'flee', 'fear');
-  } else if (mate && state.prey.length + births.length < MAX_PREY && Math.random() < params.birthRate * dt * 7) {
-    prey.energy -= cfg.birthCost;
-    mate.energy -= cfg.birthCost * 0.5;
-    prey.cooldown = rand(cfg.reproduceCooldown[0], cfg.reproduceCooldown[1]);
-    mate.cooldown = rand(cfg.reproduceCooldown[0], cfg.reproduceCooldown[1]);
-    prey.offspring++;
-    mate.offspring++;
-    births.push(makeCreature(prey.species, 'prey', wrap(prey.x + rand(-14, 14), state.width), wrap(prey.y + rand(-14, 14), state.height)));
-    setState(prey, 'reproduce', 'joy');
-    setState(mate, 'reproduce', 'joy');
   } else if (prey.state === 'rest') {
     prey.vx *= 0.88;
     prey.vy *= 0.88;
@@ -371,38 +419,39 @@ function updatePrey(prey, state, params, dt, births) {
 
 function updatePredator(predator, state, params, dt, eatenPrey, births) {
   const cfg = SPECIES_CONFIG[predator.species];
-  const target = nearestPrey(state, predator, PRED_DETECT_RADIUS, eatenPrey);
-  const mate = findMate(predator, state.predators, state);
+  const huntRange = predatorHuntRange(predator, state);
+  const huntThreshold = predatorHuntThreshold(predator, cfg, state);
+  const aggression = predatorAggressionFactor(predator, state);
+  const target = nearestPrey(state, predator, huntRange, eatenPrey);
 
   if (predator.state === 'eat') {
     predator.vx *= 0.8;
     predator.vy *= 0.8;
     if (predator.stateTime >= EAT_SECONDS) setState(predator, 'wander', 'calm');
-  } else if (target && predator.energy < 98) {
+  } else if (state.predators.length + births.length < MAX_PREDATORS && predator.cooldown <= 0 && predator.energy >= cfg.birthEnergy && predator.meals > 0 && Math.random() < predatorReproductionChance(predator, cfg, params, dt)) {
+    const offspringCount = Math.min(predatorOffspringCount(predator, cfg), MAX_PREDATORS - state.predators.length - births.length);
+    predator.energy -= predatorBirthCost(cfg, offspringCount);
+    predator.cooldown = predatorReproductionCooldown(predator, cfg);
+    predator.offspring += offspringCount;
+    for (let i = 0; i < offspringCount; i++) {
+      births.push(makeCreature(predator.species, 'predator', wrap(predator.x + rand(-18, 18), state.width), wrap(predator.y + rand(-18, 18), state.height)));
+    }
+    setState(predator, 'reproduce', 'joy');
+  } else if (target && predator.energy < huntThreshold) {
     const dx = wrappedDelta(predator.x, target.prey.x, state.width);
     const dy = wrappedDelta(predator.y, target.prey.y, state.height);
-    steer(predator, dx, dy, cfg.huntSpeed, dt, 5.5);
+    steer(predator, dx, dy, cfg.huntSpeed * clamp(0.85 + aggression * 0.15, 0.9, 1.15), dt, 4.8 + aggression);
     setState(predator, 'hunt', 'focused');
 
-    if (target.distSq < EAT_RADIUS * EAT_RADIUS && Math.random() < clamp(params.predationRate * 26 * dt, 0.08, 0.82)) {
+    if (target.distSq < EAT_RADIUS * EAT_RADIUS) {
       eatenPrey[target.index] = true;
       predator.energy = clamp(predator.energy + cfg.mealEnergy, 0, 100);
       predator.meals++;
       setState(predator, 'eat', 'sated');
     }
-  } else if (mate && state.predators.length + births.length < MAX_PREDATORS && predator.meals > 0 && Math.random() < params.conversionEfficiency * dt * 0.65) {
-    predator.energy -= cfg.birthCost;
-    mate.energy -= cfg.birthCost * 0.45;
-    predator.cooldown = rand(cfg.reproduceCooldown[0], cfg.reproduceCooldown[1]);
-    mate.cooldown = rand(cfg.reproduceCooldown[0], cfg.reproduceCooldown[1]);
-    predator.offspring++;
-    mate.offspring++;
-    births.push(makeCreature(predator.species, 'predator', wrap(predator.x + rand(-18, 18), state.width), wrap(predator.y + rand(-18, 18), state.height)));
-    setState(predator, 'reproduce', 'joy');
-    setState(mate, 'reproduce', 'joy');
   } else {
     wander(predator, cfg, dt);
-    setState(predator, predator.energy < cfg.huntEnergy ? 'hunt' : 'wander', predator.energy < cfg.huntEnergy ? 'hungry' : 'calm');
+    setState(predator, predator.energy < huntThreshold ? 'hunt' : 'wander', predator.energy < huntThreshold ? 'hungry' : 'calm');
   }
 
   updateCreatureBase(predator, cfg, state, dt);

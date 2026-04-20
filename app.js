@@ -9,7 +9,7 @@ let lastChartTick = -1;
 let simStepAccumulator = 0;
 let lastFrameTime = 0;
 const SIM_STEP_SECONDS = 1 / 16;
-const TIME_SCALES = [0.42, 0.84, 2.1];
+const TIME_SCALES = [0.84, 1.68, 4.2];
 const SPEED_LABELS = ['Speed: 1×', 'Speed: 2×', 'Speed: 5×'];
 const CHART_INTERVAL = 5; // push a point every N sim ticks
 
@@ -87,11 +87,13 @@ const profileDisplays = {
     icon: document.getElementById('prey-profile-icon'),
     name: document.getElementById('prey-profile-name'),
     traits: document.getElementById('prey-profile-traits'),
+    stats: document.getElementById('prey-profile-stats'),
   },
   predator: {
     icon: document.getElementById('predator-profile-icon'),
     name: document.getElementById('predator-profile-name'),
     traits: document.getElementById('predator-profile-traits'),
+    stats: document.getElementById('predator-profile-stats'),
   },
 };
 
@@ -136,6 +138,28 @@ function updateProfileDisplay(kind) {
   display.icon.textContent = profile.icon;
   display.name.textContent = profile.name;
   display.traits.textContent = profile.traits;
+  display.stats.innerHTML = profileStatsMarkup(kind, profileSelects[kind].value);
+}
+
+function profileStatsMarkup(kind, species) {
+  const cfg = SPECIES_CONFIG[species];
+  const stats = kind === 'prey'
+    ? [
+        ['Move', cfg.speed],
+        ['Flee', cfg.fleeSpeed],
+        ['Life', `${Math.round(cfg.maxAge[0])}-${Math.round(cfg.maxAge[1])}s`],
+        ['Cooldown', `${Math.round(cfg.reproduceCooldown[0])}-${Math.round(cfg.reproduceCooldown[1])}s`],
+      ]
+    : [
+        ['Move', cfg.speed],
+        ['Hunt', cfg.huntSpeed],
+        ['Range', `${Math.round(PRED_DETECT_RADIUS * 0.46)}-${Math.round(PRED_DETECT_RADIUS * 1.18)}`],
+        ['Life', `${Math.round(cfg.maxAge[0])}-${Math.round(cfg.maxAge[1])}s`],
+      ];
+
+  return stats.map(([label, value]) => (
+    `<span class="profile-stat"><span>${label}</span><strong>${value}</strong></span>`
+  )).join('');
 }
 
 function resizeCanvas() {

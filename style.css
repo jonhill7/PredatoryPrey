@@ -251,6 +251,29 @@ button.active { background: #3a3060; border-color: #6a5acd; color: #c0b0ff; }
   cursor: pointer;
 }
 
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+  padding: 1px 2px 0;
+}
+.profile-stat {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  font-size: 10px;
+  line-height: 1.25;
+}
+.profile-stat span {
+  color: var(--text-dim);
+}
+.profile-stat strong {
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 /* Sliders */
 #sliders {
   display: grid;
